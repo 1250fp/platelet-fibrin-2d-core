@@ -89,7 +89,10 @@ class Program19Config:
     fiber_radius_um: float = 0.05
     platelet_force_radius_um: float = 2.18
     platelet_fibrin_force_nN: float = 4.0
-    platelet_platelet_force_parameter: float = 4.0
+    # New runs: epsilon_PP = F_PF**2 * (1 um/nN), unless explicitly overridden.
+    platelet_pair_energy_nN_um: float | None = None
+    # Historical config key: energy in paper_consistent, raw input in codeocean_literal.
+    platelet_platelet_force_parameter: float | None = None
     filopodia_lognormal_mu: float = 1.85
     filopodia_lognormal_sigma: float = 0.27
     filopodia_min: int = 2
@@ -127,7 +130,22 @@ class Program19Config:
         if self.domain_size_um is None:
             self.domain_size_um = DEFAULT_DOMAIN_SIZE_UM
 
+    @property
+    def resolved_platelet_pair_energy_nN_um(self) -> float:
+        if self.platelet_pair_energy_nN_um is not None:
+            return self.platelet_pair_energy_nN_um
+        legacy = self.platelet_platelet_force_parameter
+        if legacy is not None:
+            return legacy**2 if self.equation_profile == "codeocean_literal" else legacy
+        return self.platelet_fibrin_force_nN**2
+
     def validate(self) -> None:
+        if self.platelet_pair_energy_nN_um is not None and self.platelet_platelet_force_parameter is not None:
+            raise ValueError("Specify either platelet_pair_energy_nN_um or the legacy platelet_platelet_force_parameter, not both")
+        for name in ("platelet_fibrin_force_nN", "platelet_pair_energy_nN_um", "platelet_platelet_force_parameter"):
+            value = getattr(self, name)
+            if value is not None and (not math.isfinite(value) or value < 0):
+                raise ValueError(f"{name} must be finite and nonnegative")
         positive = {
             "duration_s": self.duration_s,
             "dt_s": self.dt_s,

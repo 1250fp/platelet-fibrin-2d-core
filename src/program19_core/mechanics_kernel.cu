@@ -238,7 +238,7 @@ extern "C" __global__ void integrate_chunk(
     double fibrin_inner, double fibrin_outer, double fibrin_force,
     double filo_inner, double filo_outer,
     double filo_f0, double filo_a, double filo_b, double filo_c,
-    double sigma, double pair_cutoff, double pair_param, int lj_codeocean,
+    double sigma, double pair_cutoff, double pair_energy, int lj_codeocean,
     double node_drag, double platelet_drag, double node_d, double platelet_d,
     double target_disp, double abort_disp,
     double interval_s, double remaining_in,
@@ -405,8 +405,8 @@ extern "C" __global__ void integrate_chunk(
                 double q6 = pow6(q);
                 double q12 = q6 * q6;
                 double scalar = lj_codeocean
-                    ? 12.0 * pair_param * pair_param * (q12 - q6) / distance
-                    : 24.0 * pair_param * (2.0 * q12 - q6) / distance;
+                    ? 12.0 * pair_energy * (q12 - q6) / distance
+                    : 24.0 * pair_energy * (2.0 * q12 - q6) / distance;
                 double fx = -scalar * dx / distance;
                 double fy = -scalar * dy / distance;
                 contact_px[a] += fx;

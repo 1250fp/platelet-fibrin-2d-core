@@ -51,15 +51,15 @@ def _platelet_pair_scalar_nN(distance: float, config: Program19Config) -> float:
     2 * R_p are evaluated.
     """
     core_diameter = 2.0 * config.platelet_radius_um * config.platelet_core_fraction
+    epsilon_nN_um = config.resolved_platelet_pair_energy_nN_um
     if config.equation_profile == "codeocean_literal":
         # Literal active CUDA branch: powf(2, 1/6) used integer division, hence 1.
         sigma = core_diameter
         q = sigma / distance
-        return 12.0 * config.platelet_platelet_force_parameter**2 * (q**12 - q**6) / distance
+        return 12.0 * epsilon_nN_um * (q**12 - q**6) / distance
     # Dimensionally labelled 12-6 derivative. Its zero is the intended core diameter.
     sigma = core_diameter / 2.0 ** (1.0 / 6.0)
     q = sigma / distance
-    epsilon_nN_um = config.platelet_platelet_force_parameter
     return 24.0 * epsilon_nN_um * (2.0 * q**12 - q**6) / distance
 
 

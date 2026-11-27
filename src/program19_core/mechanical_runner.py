@@ -83,6 +83,7 @@ def _write_manifest(run_dir: Path, config: Program19Config) -> None:
         "created_local": datetime.now().isoformat(timespec="seconds"),
         "equation_profile": config.equation_profile,
         "configuration": config.to_dict(),
+        "resolved_platelet_pair_energy_nN_um": config.resolved_platelet_pair_energy_nN_um,
         "units": {"length": "um", "force": "nN", "time": "s"},
         "layer_seed_rule": "layer_seed = base_seed + zero_based_layer_index*layer_seed_stride",
         "stage_semantics": {

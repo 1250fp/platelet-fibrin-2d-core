@@ -18,8 +18,24 @@ Generates a 2-D planar clot slab and runs its overdamped mechanics on the CPU
   `layer_summary.json`, `layer_index.csv`, `run_metrics.json`, `manifest.json`, and
   `status.json`.
 
-With the same config and seed, `initial_state.npz`, `final_state.npz`, and
-`trajectory.npz` are bitwise identical to `platelet-fibrin-transport-lab-modernized`.
+### Platelet–platelet contact energy
+
+By default, both backends use Michael et al.'s numerical rule
+`epsilon_PP = F_PF² × (1 µm/nN)` (Supplementary Note 1.1, Eq. 8 of
+[Michael et al.](https://doi.org/10.1038/s42003-023-05240-z)).
+The platelet–fibrin force `platelet_fibrin_force_nN = 4` therefore gives
+**16 nN·µm**. The filopodial baseline `filopodia_f0_nN` is independent of this rule.
+With the default radii the pair force matches the native CUDA implementation
+inside its contact range; its zero is at 2.034 µm, not the 1.812 µm in the
+printed parameterization.
+
+Set `platelet_pair_energy_nN_um` in a JSON config to override the derived
+value. The run manifest records the resolved energy. Earlier configs that
+explicitly set `platelet_platelet_force_parameter` retain their original
+profile-specific meaning: a legacy value of 4 gives 4 nN·µm in
+`paper_consistent`, or 16 nN·µm in `codeocean_literal`. To apply the
+correction to an old planar config, remove the legacy key; to reproduce an
+older default run with no recorded pair setting, set that key to 4.
 
 ## Requirements
 

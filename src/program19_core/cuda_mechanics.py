@@ -856,7 +856,7 @@ class CudaSession:
             ctypes.c_double(config.filopodia_f0_nN), ctypes.c_double(config.filopodia_a),
             ctypes.c_double(config.filopodia_b), ctypes.c_double(config.filopodia_c),
             ctypes.c_double(sigma), ctypes.c_double(2.0 * config.platelet_radius_um),
-            ctypes.c_double(config.platelet_platelet_force_parameter),
+            ctypes.c_double(config.resolved_platelet_pair_energy_nN_um),
             ctypes.c_int(int(codeocean)),
             ctypes.c_double(node_drag), ctypes.c_double(platelet_drag),
             ctypes.c_double(node_d), ctypes.c_double(platelet_d),
