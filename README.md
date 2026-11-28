@@ -1,4 +1,6 @@
-# Planar platelet–fibrin clot generator
+# PlanarClot — former standalone repository
+
+**PlanarClot has moved to [platelet-fibrin-transport → `unified-layout/src/mechanics_2d`](https://github.com/1250fp/platelet-fibrin-transport/tree/unified-layout/src/mechanics_2d).** Use that component for new runs and development. This standalone code and the instructions below are retained for existing links and for completing checkpoints with the version that created them.
 
 Generate **one independent stack per command** using the study's slab populations, seed blocks, traction conditions and snapshot schedule. The only change to the intended mechanics relative to the paper cohort is the corrected platelet–platelet contact described below.
 
