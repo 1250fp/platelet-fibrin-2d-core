@@ -34,17 +34,25 @@ class PairEnergyTests(unittest.TestCase):
             cfg = Program19Config(equation_profile=profile, mechanics_backend=backend,
                                   brownian_motion=False, remove_global_translation=False)
             self.assertEqual(cfg.resolved_platelet_pair_energy_nN_um, 16.)
-            # Expected from the native 3D code at F_PF=4 nN, radius=1.13 um.
-            for r in (2.0, 2.034, 2.1, 2.27):
+            # The literal profile remains an opt-in replay, independent of WLC.
+            published = profile == "paper_consistent"
+            zero = 1.81208799269745 if published else 2.034
+            self.assertAlmostEqual(cfg.platelet_pair_zero_um, zero, places=14)
+            for r in (1.8, zero, 1.9, 2.034, 2.1, 2.259, 2.26, 2.27):
                 with self.subTest(profile=profile, backend=backend, distance=r):
-                    q = 2.034 / r
-                    f = 12 * 4**2 * (q**12 - q**6) / r if r < 2.26 else 0.
+                    q = zero / r
+                    active = r < 2.26 or (not published and r == 2.26)
+                    f = 12 * 4**2 * (q**12 - q**6) / r if active else 0.
                     np.testing.assert_allclose(force_from_step(cfg, r), [[-f, 0], [f, 0]],
                                                atol=1e-9, rtol=1e-10)
             # A replay/sensitivity override must also reach the actual force kernel.
             cfg.platelet_pair_energy_nN_um = 4.
             weak = force_from_step(cfg, 2.0)[1, 0]
-            self.assertAlmostEqual(weak, 2.8263078886810735, places=8)
+            self.assertAlmostEqual(weak, -5.9320301559794 if published else 2.8263078886810735, places=8)
+            # Explicit overrides can change contact without switching any other law.
+            cfg.platelet_pair_law = "archived" if published else "published"
+            expected = 2.8263078886810735 if published else -5.9320301559794
+            self.assertAlmostEqual(force_from_step(cfg, 2.0)[1, 0], expected, places=8)
 
     def test_cpu_force_against_native(self):
         self.check_force("python")
@@ -70,3 +78,19 @@ class PairEnergyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Program19Config.from_dict({"platelet_pair_energy_nN_um": 16.,
                                        "platelet_platelet_force_parameter": 4.})
+
+    def test_new_and_historical_defaults(self):
+        cfg = Program19Config.from_dict({})
+        cfg.platelet_radius_um = 1.5
+        self.assertAlmostEqual(cfg.platelet_pair_zero_um, 2.7 / np.cbrt(2.)**.5)
+        self.assertEqual(Program19Config.from_dict(cfg.to_dict()).resolved_platelet_pair_law, "published")
+        old = cfg.to_dict()
+        del old["platelet_pair_law"]
+        for old_energy, expected in ((None, 16.), (4., 4.)):
+            old["platelet_platelet_force_parameter"] = old_energy
+            replay = Program19Config.from_dict(old)
+            self.assertEqual(replay.resolved_platelet_pair_law, "archived")
+            self.assertAlmostEqual(replay.platelet_pair_zero_um, 2.7)
+            self.assertEqual(replay.resolved_platelet_pair_energy_nN_um, expected)
+        with self.assertRaises(ValueError):
+            Program19Config.from_dict({"platelet_pair_law": "typo"})

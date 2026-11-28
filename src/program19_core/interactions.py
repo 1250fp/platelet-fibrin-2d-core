@@ -46,18 +46,22 @@ def platelet_fibrin_contact_forces(
 def _platelet_pair_scalar_nN(distance: float, config: Program19Config) -> float:
     """Radial 12-6 (Lennard-Jones-type) platelet--platelet force (nN; >0 repulsive).
 
-    ``paper_consistent`` puts the zero crossing at the core diameter
-    d = 2 * R_p * core_fraction (sigma = d / 2^(1/6)). Only pairs closer than
-    2 * R_p are evaluated.
+    In the published law sigma is the force zero, not the potential zero.
+    Historical configs retain their former expressions and cutoff convention.
     """
     core_diameter = 2.0 * config.platelet_radius_um * config.platelet_core_fraction
     epsilon_nN_um = config.resolved_platelet_pair_energy_nN_um
+    if config.resolved_platelet_pair_law == "published":
+        if distance >= 2.0 * config.platelet_radius_um:
+            return 0.0
+        q6 = (config.platelet_pair_zero_um / distance)**6
+        return 12.0 * epsilon_nN_um * q6 * (q6 - 1.0) / distance
     if config.equation_profile == "codeocean_literal":
         # Literal active CUDA branch: powf(2, 1/6) used integer division, hence 1.
         sigma = core_diameter
         q = sigma / distance
         return 12.0 * epsilon_nN_um * (q**12 - q**6) / distance
-    # Dimensionally labelled 12-6 derivative. Its zero is the intended core diameter.
+    # Historical planar textbook-LJ parameterization (zero at the core diameter).
     sigma = core_diameter / 2.0 ** (1.0 / 6.0)
     q = sigma / distance
     return 24.0 * epsilon_nN_um * (2.0 * q**12 - q**6) / distance

@@ -238,7 +238,7 @@ extern "C" __global__ void integrate_chunk(
     double fibrin_inner, double fibrin_outer, double fibrin_force,
     double filo_inner, double filo_outer,
     double filo_f0, double filo_a, double filo_b, double filo_c,
-    double sigma, double pair_cutoff, double pair_energy, int lj_codeocean,
+    double sigma, double pair_cutoff, double pair_energy, int pair_law, // 0: old planar; 1: old native; 2: published
     double node_drag, double platelet_drag, double node_d, double platelet_d,
     double target_disp, double abort_disp,
     double interval_s, double remaining_in,
@@ -395,7 +395,7 @@ extern "C" __global__ void integrate_chunk(
                 double dy = platelet_y[b] - platelet_y[a];
                 double distance = hypot(dx, dy);
                 if (distance < min_now) min_now = distance;
-                if (distance > pair_cutoff) continue;
+                if (distance > pair_cutoff || (pair_law == 2 && distance == pair_cutoff)) continue;
                 if (distance <= 1e-9) {
                     atomicExch(error_flag, 5);
                     continue;
@@ -404,9 +404,9 @@ extern "C" __global__ void integrate_chunk(
                 double q = sigma / distance;
                 double q6 = pow6(q);
                 double q12 = q6 * q6;
-                double scalar = lj_codeocean
-                    ? 12.0 * pair_energy * (q12 - q6) / distance
-                    : 24.0 * pair_energy * (2.0 * q12 - q6) / distance;
+                double scalar = pair_law == 2 ? 12.0 * pair_energy * q6 * (q6 - 1.0) / distance
+                    : pair_law == 1 ? 12.0 * pair_energy * (q12 - q6) / distance
+                                    : 24.0 * pair_energy * (2.0 * q12 - q6) / distance;
                 double fx = -scalar * dx / distance;
                 double fy = -scalar * dy / distance;
                 contact_px[a] += fx;

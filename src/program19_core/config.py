@@ -89,6 +89,8 @@ class Program19Config:
     fiber_radius_um: float = 0.05
     platelet_force_radius_um: float = 2.18
     platelet_fibrin_force_nN: float = 4.0
+    # Independent of the WLC and bending choices in equation_profile.
+    platelet_pair_law: str = "profile_default"
     # New runs: epsilon_PP = F_PF**2 * (1 um/nN), unless explicitly overridden.
     platelet_pair_energy_nN_um: float | None = None
     # Historical config key: energy in paper_consistent, raw input in codeocean_literal.
@@ -131,6 +133,19 @@ class Program19Config:
             self.domain_size_um = DEFAULT_DOMAIN_SIZE_UM
 
     @property
+    def resolved_platelet_pair_law(self) -> str:
+        if self.platelet_pair_law != "profile_default":
+            return self.platelet_pair_law
+        if self.equation_profile == "codeocean_literal" or self.platelet_platelet_force_parameter is not None:
+            return "archived"
+        return "published"
+
+    @property
+    def platelet_pair_zero_um(self) -> float:
+        core = 2.0 * self.platelet_radius_um * self.platelet_core_fraction
+        return core / 2.0**(1.0/6.0) if self.resolved_platelet_pair_law == "published" else core
+
+    @property
     def resolved_platelet_pair_energy_nN_um(self) -> float:
         if self.platelet_pair_energy_nN_um is not None:
             return self.platelet_pair_energy_nN_um
@@ -140,6 +155,8 @@ class Program19Config:
         return self.platelet_fibrin_force_nN**2
 
     def validate(self) -> None:
+        if self.platelet_pair_law not in {"profile_default", "published", "archived"}:
+            raise ValueError("platelet_pair_law must be profile_default, published or archived")
         if self.platelet_pair_energy_nN_um is not None and self.platelet_platelet_force_parameter is not None:
             raise ValueError("Specify either platelet_pair_energy_nN_um or the legacy platelet_platelet_force_parameter, not both")
         for name in ("platelet_fibrin_force_nN", "platelet_pair_energy_nN_um", "platelet_platelet_force_parameter"):
@@ -226,6 +243,10 @@ class Program19Config:
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "Program19Config":
         values = dict(values)
+        # Both generations of full pre-correction configs serialized this key,
+        # including null after the energy correction. Keep their old length scale.
+        if "platelet_pair_law" not in values and "platelet_platelet_force_parameter" in values:
+            values["platelet_pair_law"] = "archived"
         if "physics_profile" in values and "equation_profile" not in values:
             old = values.pop("physics_profile")
             values["equation_profile"] = (

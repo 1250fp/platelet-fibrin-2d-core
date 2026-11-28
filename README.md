@@ -18,24 +18,35 @@ Generates a 2-D planar clot slab and runs its overdamped mechanics on the CPU
   `layer_summary.json`, `layer_index.csv`, `run_metrics.json`, `manifest.json`, and
   `status.json`.
 
-### Platelet–platelet contact energy
+### Platelet–platelet contact
 
 By default, both backends use Michael et al.'s numerical rule
 `epsilon_PP = F_PF² × (1 µm/nN)` (Supplementary Note 1.1, Eq. 8 of
 [Michael et al.](https://doi.org/10.1038/s42003-023-05240-z)).
 The platelet–fibrin force `platelet_fibrin_force_nN = 4` therefore gives
 **16 nN·µm**. The filopodial baseline `filopodia_f0_nN` is independent of this rule.
-With the default radii the pair force matches the native CUDA implementation
-inside its contact range; its zero is at 2.034 µm, not the 1.812 µm in the
-printed parameterization.
+New default runs use the published radial force
+`F(r) = 12 ε/r [(σ/r)^12 − (σ/r)^6]` for `0 < r < 2 R_p`, zero at and
+beyond the cutoff. Here σ is the **force zero**: `2 R_p × core_fraction / 2^(1/6)`.
+At the default radius (1.13 µm) and core fraction (0.90), this is **1.81209 µm**;
+the cutoff is **2.26 µm**. Below σ the pair repels; above σ and below the cutoff it attracts.
 
-Set `platelet_pair_energy_nN_um` in a JSON config to override the derived
-value. The run manifest records the resolved energy. Earlier configs that
-explicitly set `platelet_platelet_force_parameter` retain their original
-profile-specific meaning: a legacy value of 4 gives 4 nN·µm in
-`paper_consistent`, or 16 nN·µm in `codeocean_literal`. To apply the
-correction to an old planar config, remove the legacy key; to reproduce an
-older default run with no recorded pair setting, set that key to 4.
+The manifest records the resolved law, energy, force zero and cutoff. Set
+`platelet_pair_energy_nN_um` to override the derived energy. The pair-law
+setting is independent of WLC, filopodia and bending:
+
+| Use | JSON settings |
+|---|---|
+| Corrected law, including when adapting an old config | Set `"platelet_pair_law": "published"`; remove both pair-energy overrides to derive ε from platelet–fibrin adhesion. |
+| Archived planar study runs | `"platelet_pair_law": "archived", "platelet_pair_energy_nN_um": 4` with the original `paper_consistent` profile. Force zero 2.034 µm. |
+| Energy-corrected runs before the length fix | Same archived law, energy 16 instead of 4. |
+
+Old serialized configs containing the legacy `platelet_platelet_force_parameter`
+key (even if null) retain their former law when loaded. A legacy value of 4
+means energy 4 for `paper_consistent` or 16 for `codeocean_literal`. Without an
+explicit pair-law setting, a fresh `codeocean_literal` profile keeps the archived
+contact. An unversioned partial config with no pair keys cannot identify an old
+run: set its historical law and energy explicitly for replay.
 
 ## Requirements
 

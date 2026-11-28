@@ -815,7 +815,9 @@ class CudaSession:
         )
         core_diameter = 2.0 * config.platelet_radius_um * config.platelet_core_fraction
         codeocean = config.equation_profile == "codeocean_literal"
-        sigma = core_diameter if codeocean else core_diameter / 2.0 ** (1.0 / 6.0)
+        published_pair = config.resolved_platelet_pair_law == "published"
+        sigma = (config.platelet_pair_zero_um if published_pair or codeocean
+                 else core_diameter / 2.0 ** (1.0 / 6.0))
         seed = (np.uint64(config.seed).item() * np.uint64(0x9E3779B97F4A7C15).item()) & 0xFFFFFFFFFFFFFFFF
         arguments = [
             ctypes.c_uint64(self.node_x.pointer), ctypes.c_uint64(self.node_y.pointer),
@@ -857,7 +859,7 @@ class CudaSession:
             ctypes.c_double(config.filopodia_b), ctypes.c_double(config.filopodia_c),
             ctypes.c_double(sigma), ctypes.c_double(2.0 * config.platelet_radius_um),
             ctypes.c_double(config.resolved_platelet_pair_energy_nN_um),
-            ctypes.c_int(int(codeocean)),
+            ctypes.c_int(2 if published_pair else int(codeocean)),
             ctypes.c_double(node_drag), ctypes.c_double(platelet_drag),
             ctypes.c_double(node_d), ctypes.c_double(platelet_d),
             ctypes.c_double(config.adaptive_target_displacement_um),
