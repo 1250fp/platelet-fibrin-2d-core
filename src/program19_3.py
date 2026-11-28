@@ -1,4 +1,4 @@
-"""Program19.3 launcher. Run without arguments for the English GUI."""
+"""Generate one paper-design stack. See --help for the study conditions."""
 
 from program19_core.cli import main
 

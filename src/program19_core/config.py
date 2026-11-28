@@ -5,27 +5,12 @@ All mechanics use micrometres (um), nanonewtons (nN), and seconds (s).
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, fields
-from pathlib import Path
+from dataclasses import asdict, dataclass, field
 from typing import Any
-import json
 import math
 
 
-EQUATION_PROFILES = ("paper_consistent", "codeocean_literal")
 MECHANICS_BACKENDS = ("python", "cuda")
-PHYSICS_PROFILES = EQUATION_PROFILES
-MOBILITY_MODELS = ("effective_network", "free_stokes")
-THERMAL_NOISE_MODELS = ("gaussian_independent", "codeocean_uniform_shared")
-FILOPODIA_COUNT_MODELS = (
-    "lognormal_clipped_round",
-    "codeocean_lognormal_rejection",
-    "fixed",
-)
-FILOPODIA_SELECTION_RULES = ("nearest_free", "codeocean_random")
-FILOPODIA_FORCE_DISTRIBUTIONS = ("full_per_arm", "divide_by_attached")
-FILOPODIA_HANDOVER_RULES = ("global_reacquire", "graph_neighbor")
-TRAJECTORY_DETAILS = ("positions", "topology")
 DEFAULT_DOMAIN_SIZE_UM = 48.0
 
 # Fibrin junction densities N_V (um^-3) by node degree, from Michael & Pancaldi
@@ -43,19 +28,15 @@ CAPSULE_SAMPLE1_DEGREE_DENSITY_UM3 = {
 @dataclass
 class Program19Config:
     # Run controls
-    duration_s: float = 1.0
+    duration_s: float = 1800.0
     dt_s: float = 0.001
-    output_interval_s: float = 0.10
-    seed: int = 2035
-    equation_profile: str = "paper_consistent"
-    output_root: str = ""
-    mechanics_backend: str = "python"
-    save_trajectory: bool = True
-    trajectory_detail: str = "topology"
+    output_interval_s: float = 30.0
+    seed: int = 5100
+    mechanics_backend: str = "cuda"
 
     # Initial planar clot geometry (default R = 24 um -> domain 48 um)
     domain_size_um: float = DEFAULT_DOMAIN_SIZE_UM
-    effective_thickness_um: float = 1.0
+    effective_thickness_um: float = 4.0
     node_degrees: tuple[int, ...] = (3, 4, 5, 6, 7)
     node_degree_density_um3: dict[int, float] = field(
         default_factory=lambda: dict(CAPSULE_SAMPLE1_DEGREE_DENSITY_UM3)
@@ -63,7 +44,7 @@ class Program19Config:
     node_degree_counts: dict[int, int] = field(default_factory=dict)
     main_node_min_spacing_um: float = 1.0
     segment_target_um: float = 0.30
-    platelet_count: int = 45
+    platelet_count: int = 9
     platelet_near_node_fraction: float = 0.50
 
     # WLC: gamma=(L-L0)/L0 and u=gamma/C
@@ -75,7 +56,6 @@ class Program19Config:
 
     # Bending and cohesion
     bending_EI_nN_um2: float = 0.002262593420685
-    archive_bending_force_nN: float = 0.002262593420685
     cohesion_distance_um: float = 0.10
     cohesion_search_stride: int = 10
     cohesion_max_new_per_node_per_search: int = 4
@@ -89,80 +69,45 @@ class Program19Config:
     fiber_radius_um: float = 0.05
     platelet_force_radius_um: float = 2.18
     platelet_fibrin_force_nN: float = 4.0
-    # Independent of the WLC and bending choices in equation_profile.
-    platelet_pair_law: str = "profile_default"
-    # New runs: epsilon_PP = F_PF**2 * (1 um/nN), unless explicitly overridden.
-    platelet_pair_energy_nN_um: float | None = None
-    # Historical config key: energy in paper_consistent, raw input in codeocean_literal.
-    platelet_platelet_force_parameter: float | None = None
     filopodia_lognormal_mu: float = 1.85
     filopodia_lognormal_sigma: float = 0.27
     filopodia_min: int = 2
     filopodia_max: int = 13
-    filopodia_count_model: str = "lognormal_clipped_round"
-    filopodia_fixed_count: int = 3
-    filopodia_selection_rule: str = "nearest_free"
-    filopodia_force_distribution: str = "full_per_arm"
-    filopodia_global_node_exclusivity: bool = True
-    filopodia_handover_rule: str = "global_reacquire"
     filopodia_f0_nN: float = 2.233
     filopodia_a: float = 61.0
     filopodia_b: float = 3.582
     filopodia_c: float = 131.8
 
     # Overdamped motion. The effective values are interpreted as nN*s/um.
-    mobility_model: str = "effective_network"
-    viscosity_Pa_s: float = 0.004
     effective_node_drag_nN_s_per_um: float = 3.769911184308
     effective_platelet_drag_nN_s_per_um: float = 85.2
     brownian_motion: bool = True
     remove_global_translation: bool = True
     adaptive_substeps: bool = True
-    thermal_noise_model: str = "gaussian_independent"
     adaptive_target_displacement_um: float = 0.01
     max_internal_substeps: int = 10_000
     abort_displacement_um: float = 1.0
 
     # Independent mechanical layers
-    mechanical_layers: int = 50
-    layer_spacing_um: float = 0.070
-    layer_seed_stride: int = 1
+    mechanical_layers: int = 8
+    layer_spacing_um: float = 4.0
 
     def __post_init__(self) -> None:
         if self.domain_size_um is None:
             self.domain_size_um = DEFAULT_DOMAIN_SIZE_UM
 
     @property
-    def resolved_platelet_pair_law(self) -> str:
-        if self.platelet_pair_law != "profile_default":
-            return self.platelet_pair_law
-        if self.equation_profile == "codeocean_literal" or self.platelet_platelet_force_parameter is not None:
-            return "archived"
-        return "published"
-
-    @property
     def platelet_pair_zero_um(self) -> float:
         core = 2.0 * self.platelet_radius_um * self.platelet_core_fraction
-        return core / 2.0**(1.0/6.0) if self.resolved_platelet_pair_law == "published" else core
+        return core / 2.0**(1.0/6.0)
 
     @property
     def resolved_platelet_pair_energy_nN_um(self) -> float:
-        if self.platelet_pair_energy_nN_um is not None:
-            return self.platelet_pair_energy_nN_um
-        legacy = self.platelet_platelet_force_parameter
-        if legacy is not None:
-            return legacy**2 if self.equation_profile == "codeocean_literal" else legacy
         return self.platelet_fibrin_force_nN**2
 
     def validate(self) -> None:
-        if self.platelet_pair_law not in {"profile_default", "published", "archived"}:
-            raise ValueError("platelet_pair_law must be profile_default, published or archived")
-        if self.platelet_pair_energy_nN_um is not None and self.platelet_platelet_force_parameter is not None:
-            raise ValueError("Specify either platelet_pair_energy_nN_um or the legacy platelet_platelet_force_parameter, not both")
-        for name in ("platelet_fibrin_force_nN", "platelet_pair_energy_nN_um", "platelet_platelet_force_parameter"):
-            value = getattr(self, name)
-            if value is not None and (not math.isfinite(value) or value < 0):
-                raise ValueError(f"{name} must be finite and nonnegative")
+        if not math.isfinite(self.platelet_fibrin_force_nN) or self.platelet_fibrin_force_nN < 0:
+            raise ValueError("platelet_fibrin_force_nN must be finite and nonnegative")
         positive = {
             "duration_s": self.duration_s,
             "dt_s": self.dt_s,
@@ -181,24 +126,6 @@ class Program19Config:
         for name, value in positive.items():
             if not math.isfinite(float(value)) or float(value) <= 0.0:
                 raise ValueError(f"{name} must be positive; received {value!r}")
-        if self.equation_profile not in EQUATION_PROFILES:
-            raise ValueError(f"equation_profile must be one of {EQUATION_PROFILES}")
-        if self.mobility_model not in MOBILITY_MODELS:
-            raise ValueError(f"mobility_model must be one of {MOBILITY_MODELS}")
-        if self.thermal_noise_model not in THERMAL_NOISE_MODELS:
-            raise ValueError(f"thermal_noise_model must be one of {THERMAL_NOISE_MODELS}")
-        if self.filopodia_count_model not in FILOPODIA_COUNT_MODELS:
-            raise ValueError(f"filopodia_count_model must be one of {FILOPODIA_COUNT_MODELS}")
-        if self.filopodia_selection_rule not in FILOPODIA_SELECTION_RULES:
-            raise ValueError(f"filopodia_selection_rule must be one of {FILOPODIA_SELECTION_RULES}")
-        if self.filopodia_force_distribution not in FILOPODIA_FORCE_DISTRIBUTIONS:
-            raise ValueError(
-                f"filopodia_force_distribution must be one of {FILOPODIA_FORCE_DISTRIBUTIONS}"
-            )
-        if self.filopodia_handover_rule not in FILOPODIA_HANDOVER_RULES:
-            raise ValueError(f"filopodia_handover_rule must be one of {FILOPODIA_HANDOVER_RULES}")
-        if self.trajectory_detail not in TRAJECTORY_DETAILS:
-            raise ValueError(f"trajectory_detail must be one of {TRAJECTORY_DETAILS}")
         if self.mechanics_backend not in MECHANICS_BACKENDS:
             raise ValueError(f"mechanics_backend must be one of {MECHANICS_BACKENDS}")
         if self.dt_s > self.duration_s:
@@ -230,46 +157,12 @@ class Program19Config:
             raise ValueError("cohesion_max_new_per_node_per_search cannot be negative")
         if self.cohesion_max_total_neighbors < 0:
             raise ValueError("cohesion_max_total_neighbors cannot be negative")
-        if self.filopodia_fixed_count < 0:
-            raise ValueError("filopodia_fixed_count cannot be negative")
         if self.max_internal_substeps < 1:
             raise ValueError("max_internal_substeps must be at least 1")
-        if self.layer_seed_stride < 1:
-            raise ValueError("layer_seed_stride must be at least 1")
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-    @classmethod
-    def from_dict(cls, values: dict[str, Any]) -> "Program19Config":
-        values = dict(values)
-        # Both generations of full pre-correction configs serialized this key,
-        # including null after the energy correction. Keep their old length scale.
-        if "platelet_pair_law" not in values and "platelet_platelet_force_parameter" in values:
-            values["platelet_pair_law"] = "archived"
-        if "physics_profile" in values and "equation_profile" not in values:
-            old = values.pop("physics_profile")
-            values["equation_profile"] = (
-                "codeocean_literal" if old == "archive_literal" else old
-            )
-        if values.get("domain_size_um") is None:
-            values.pop("domain_size_um", None)
-        if "node_degrees" in values:
-            values["node_degrees"] = tuple(int(d) for d in values["node_degrees"])
-        for name, cast in (("node_degree_density_um3", float), ("node_degree_counts", int)):
-            if name in values:
-                values[name] = {int(d): cast(v) for d, v in values[name].items()}
-        known = {item.name for item in fields(cls)}
-        filtered = {k: v for k, v in values.items() if k in known}
-        result = cls(**filtered)
-        result.validate()
-        return result
-
-    @classmethod
-    def load_json(cls, path: str | Path) -> "Program19Config":
-        with Path(path).open("r", encoding="utf-8") as handle:
-            return cls.from_dict(json.load(handle))
-
-    def save_json(self, path: str | Path) -> None:
-        with Path(path).open("w", encoding="utf-8") as handle:
-            json.dump(self.to_dict(), handle, indent=2, ensure_ascii=False)
+        return dict(asdict(self), equation_profile="paper_consistent", platelet_pair_law="published",
+                    mobility_model="effective_network", thermal_noise_model="gaussian_independent",
+                    filopodia_count_model="lognormal_clipped_round", filopodia_selection_rule="nearest_free",
+                    filopodia_force_distribution="full_per_arm", filopodia_handover_rule="global_reacquire",
+                    filopodia_global_node_exclusivity=True)

@@ -1,73 +1,30 @@
-# platelet-fibrin-2d-core
+# Planar platelet–fibrin clot generator
 
-Minimal, self-contained 2-D platelet-fibrin clot mechanics core (Program19.3).
-Generates a 2-D planar clot slab and runs its overdamped mechanics on the CPU
-(`--backend python`) or an NVIDIA GPU (`--backend cuda`).
+Generate **one independent stack per command** using the study's slab populations, seed blocks, traction conditions and snapshot schedule. The only change to the intended mechanics relative to the paper cohort is the corrected platelet–platelet contact described below.
 
-* **Network generation** (`geometry.py`): platelets, junctions of degree 3–7 from the
-  Michael & Pancaldi (2023) Code Ocean capsule sample 1 densities (`R = 24 um`,
-  domain `48 um`), planar fiber pairing, and fiber subdivision.
-* **Mechanics** (`cuda_mechanics.py` + `mechanics_kernel.cu` on GPU; `wlc.py`,
-  `bending.py`, `cohesion.py`, `interactions.py`, `integrator.py`, `spatial.py` on CPU):
-  Marko–Siggia WLC fibers (`N = 1100`), bending at interior and junction triples,
-  permanent zero-at-birth fiber–fiber cohesion, platelet–fibrin and platelet–platelet
-  contact forces, filopodia attachment/pulling, and adaptive Euler–Maruyama integration
-  with Brownian noise.
-* **Outputs**: `initial_state.npz`, `final_state.npz`, `trajectory.npz` (positions and
-  cohesion/filopodia topology at each `output_interval_s`), `diagnostics.csv`,
-  `layer_summary.json`, `layer_index.csv`, `run_metrics.json`, `manifest.json`, and
-  `status.json`.
+On Windows with an NVIDIA GPU, install the dependencies once, then run:
 
-### Platelet–platelet contact
-
-By default, both backends use Michael et al.'s numerical rule
-`epsilon_PP = F_PF² × (1 µm/nN)` (Supplementary Note 1.1, Eq. 8 of
-[Michael et al.](https://doi.org/10.1038/s42003-023-05240-z)).
-The platelet–fibrin force `platelet_fibrin_force_nN = 4` therefore gives
-**16 nN·µm**. The filopodial baseline `filopodia_f0_nN` is independent of this rule.
-New default runs use the published radial force
-`F(r) = 12 ε/r [(σ/r)^12 − (σ/r)^6]` for `0 < r < 2 R_p`, zero at and
-beyond the cutoff. Here σ is the **force zero**: `2 R_p × core_fraction / 2^(1/6)`.
-At the default radius (1.13 µm) and core fraction (0.90), this is **1.81209 µm**;
-the cutoff is **2.26 µm**. Below σ the pair repels; above σ and below the cutoff it attracts.
-
-The manifest records the resolved law, energy, force zero and cutoff. Set
-`platelet_pair_energy_nN_um` to override the derived energy. The pair-law
-setting is independent of WLC, filopodia and bending:
-
-| Use | JSON settings |
-|---|---|
-| Corrected law, including when adapting an old config | Set `"platelet_pair_law": "published"`; remove both pair-energy overrides to derive ε from platelet–fibrin adhesion. |
-| Archived planar study runs | `"platelet_pair_law": "archived", "platelet_pair_energy_nN_um": 4` with the original `paper_consistent` profile. Force zero 2.034 µm. |
-| Energy-corrected runs before the length fix | Same archived law, energy 16 instead of 4. |
-
-Old serialized configs containing the legacy `platelet_platelet_force_parameter`
-key (even if null) retain their former law when loaded. A legacy value of 4
-means energy 4 for `paper_consistent` or 16 for `codeocean_literal`. Without an
-explicit pair-law setting, a fresh `codeocean_literal` profile keeps the archived
-contact. An unversioned partial config with no pair keys cannot identify an old
-run: set its historical law and energy explicitly for replay.
-
-## Requirements
-
-* `numpy` (always required)
-* `scipy` (optional; used by `spatial.py` for KDTree neighbor search in `--backend python`)
-* `nvidia-cuda-nvrtc-cu12` + NVIDIA driver on Windows (for `--backend cuda`)
-
-```bash
-python -m pip install -r requirements.txt
+```powershell
+py -m pip install -r requirements.txt
+py src/program19_3.py --m 8 --rep 1 --f0 2.233
 ```
 
-## Quickstart
+The example is also the default. `--out PATH` is optional (default: `runs_corrected`). No config file, solver profile, or manually assigned seeds. Use the same command to resume or skip finished slabs. Use a fresh output directory for new code; the program refuses to mix incompatible or historical archives.
 
-Step-by-step guide (full M-slab clot, seeds, output files, loading with numpy): [TUTORIAL.md](TUTORIAL.md).
+| Slabs (m) | Thickness | Platelets per slab | Replicas | Traction (nN) | Model time |
+|---|---|---|---|---|---|
+| 4 | 8 µm | 14 | 1–3 | 2.233 | 10 min |
+| 8 | 4 µm | 9 | 1–6 | 0, 2.233, 4.466 | 30 min |
+| 16 | 2 µm | 6 | 1–3 | 2.233 | 30 min |
 
-```bash
-python scripts/slab_degree_targets.py --write-configs configs
-python src/program19_3.py --config configs/slab_M3.json --layers 1 --duration 60 --backend cuda --output-root runs
+At fixed m and replica, changing traction reuses the same initial geometry and arm counts. Thickness and element counts are derived, not extra choices. `src/program19_core/mechanical_runner.py` contains the study design, seed rule and snapshot schedule; `config.py` lists the physical constants in µm, nN and s.
+
+The production integrator is CUDA: 1 ms outer steps, adaptive substeps, independent Gaussian increments, full force per attached arm, and permanent cohesive links. Snapshots: 0, every 30 s, plus 1, 2, 5, 10, 15, 20 and 45 s. Checkpoints: every 300 model seconds. [Reading one slab archive](TUTORIAL.md).
+
+**Historical results:** new runs use the published platelet-pair force with zero at 1.81209 µm, energy 16 nN·µm and cutoff 2.26 µm. The original paper's planar runs had a 2.034 µm force zero and energy 4 nN·µm. Do not pool the two or continue an old checkpoint. The [former configurable implementation](https://github.com/1250fp/platelet-fibrin-2d-core/tree/cc0f7c6d4fd003372d59af7e48942dcc36e45c2e) is preserved in Git.
+
+Developer checks (CPU reference plus GPU mechanics and restart):
+```powershell
+$env:TEST_CUDA = '1'
+py -m unittest discover -s tests -v
 ```
-
-Useful options: `--config FILE`, `--duration S`, `--dt S`, `--seed INT`, `--platelets INT`,
-`--layers N`, `--layer-seed-stride INT`, `--backend {python,cuda}`,
-`--equation-profile {paper_consistent,codeocean_literal}`, `--output-root DIR`,
-`--self-test`, `--write-default-config FILE`.

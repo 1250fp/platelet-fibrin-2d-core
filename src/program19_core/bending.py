@@ -33,9 +33,6 @@ def bending_triplet(
 
     with EI = ``bending_EI_nN_um2`` and L_dual the rest length associated with
     the hinge; forces are the negative gradient of E and sum to zero.
-    ``codeocean_literal``: the archived rule, a force of magnitude
-    ``archive_bending_force_nN`` * (phi - phi0) normal to each segment (not an
-    energy gradient), kept only for reproduction.
     """
     u, v = xj - xi, xk - xj
     lu2, lv2 = float(np.dot(u, u)), float(np.dot(v, v))
@@ -44,21 +41,14 @@ def bending_triplet(
         return zero.copy(), zero.copy(), zero.copy()
     phi = float(np.arctan2(u[0] * v[1] - u[1] * v[0], np.dot(u, v)))
     delta_phi = _wrapped_difference(phi, phi0)
-    if config.equation_profile == "codeocean_literal":
-        lu, lv = np.sqrt(lu2), np.sqrt(lv2)
-        magnitude = config.archive_bending_force_nN * delta_phi
-        fi = magnitude * (-_perp(u) / lu)
-        fk = -magnitude * (_perp(v) / lv)
-        fj = -fi - fk
-    else:
-        k_theta_nN_um = config.bending_EI_nN_um2 / max(dual_L0_um, 1e-12)
-        dphi_du = -_perp(u) / lu2
-        dphi_dv = _perp(v) / lv2
-        dE_du = k_theta_nN_um * delta_phi * dphi_du
-        dE_dv = k_theta_nN_um * delta_phi * dphi_dv
-        fi = dE_du
-        fj = -dE_du + dE_dv
-        fk = -dE_dv
+    k_theta_nN_um = config.bending_EI_nN_um2 / max(dual_L0_um, 1e-12)
+    dphi_du = -_perp(u) / lu2
+    dphi_dv = _perp(v) / lv2
+    dE_du = k_theta_nN_um * delta_phi * dphi_du
+    dE_dv = k_theta_nN_um * delta_phi * dphi_dv
+    fi = dE_du
+    fj = -dE_du + dE_dv
+    fk = -dE_dv
     return fi, fj, fk
 
 

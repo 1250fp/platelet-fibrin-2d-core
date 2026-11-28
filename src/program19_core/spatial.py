@@ -22,8 +22,7 @@ class NeighborIndex:
         self.cell_size = max(float(cell_size), 1e-12)
         # leafsize=16 is the legacy cKDTree default; KDTree defaults to 10, which
         # builds a different tree and returns neighbours in a different order.
-        # Order matters (tie-breaking in sorts, the codeocean_random shuffle and
-        # float summation order), so the legacy tree is reproduced exactly.
+        # Keep the historical ordering for tie-breaking and summation.
         self.tree = (
             KDTree(self.points, leafsize=16)
             if KDTree is not None and len(self.points)

@@ -1,6 +1,3 @@
-# Required (validated on CPython 3.14)
-numpy==2.5.4
-# Optional: fast KDTree for --backend python (falls back to pure-NumPy grid if absent)
-scipy==1.18.1
-# Optional, Windows + NVIDIA GPU only, for --backend cuda
-# nvidia-cuda-nvrtc-cu12
+# Windows CUDA paper workflow (tested with CPython 3.14).
+numpy==2.4.3
+nvidia-cuda-nvrtc-cu12==12.9.86; sys_platform == "win32"

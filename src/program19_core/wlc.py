@@ -66,24 +66,6 @@ def paper_stiffness_dF_dgamma_nN(strain, config: Program19Config):
     return float(result) if np.ndim(result) == 0 else result
 
 
-def archive_literal_local_stiffness_nN(strain, config: Program19Config):
-    """Literal audited CUDA stiffness convention, not an analytical derivative.
-
-    The archive averages absolute strain and uses a first-power denominator in
-    its second term. This profile exists for reproduction and sensitivity only.
-    """
-    gamma = np.minimum(np.abs(np.asarray(strain, dtype=float)), config.gamma_max)
-    C = config.contour_multiplier_C
-    denominator = np.maximum(C - gamma, 1e-12)
-    prefactor = (
-        config.monomers_in_parallel_N
-        * kbt_nN_um(config)
-        / config.persistence_length_um
-    )
-    result = prefactor * (1.0 / C + C**2 / (2.0 * denominator))
-    return float(result) if np.ndim(result) == 0 else result
-
-
 def pair_force_field(
     nodes: np.ndarray,
     pairs: np.ndarray,
@@ -147,6 +129,4 @@ def local_node_stiffness_nN(
     strain = (distance - state.backbone_L0_um[edge_ids]) / np.maximum(
         state.backbone_L0_um[edge_ids], 1e-12
     )
-    if config.equation_profile == "codeocean_literal":
-        return float(archive_literal_local_stiffness_nN(np.mean(np.abs(strain)), config))
     return float(paper_stiffness_dF_dgamma_nN(np.mean(strain), config))

@@ -426,22 +426,6 @@ def runtime() -> CudaRuntime:
     return _RUNTIME
 
 
-def _require_supported(config: Program19Config) -> None:
-    if config.thermal_noise_model != "gaussian_independent":
-        raise CudaMechanicsError(
-            "CUDA mechanics supports independent Gaussian thermal noise. "
-            "codeocean_uniform_shared stays on the Python integrator."
-        )
-    if (
-        config.filopodia_selection_rule != "nearest_free"
-        or config.filopodia_handover_rule != "global_reacquire"
-    ):
-        raise CudaMechanicsError(
-            "CUDA mechanics supports nearest-free filopodia with global reacquire. "
-            "codeocean_random and graph_neighbor stay on the Python integrator."
-        )
-
-
 def _pairs(values, width: int) -> np.ndarray:
     array = np.asarray(values, dtype=np.int32).reshape((-1, width))
     return np.ascontiguousarray(array)
@@ -463,7 +447,7 @@ class _Buffer:
 
 class CudaSession:
     def __init__(self, state: SimulationState, config: Program19Config) -> None:
-        _require_supported(config)
+
         self.runtime = runtime()
         self.n_nodes = int(len(state.nodes_um))
         self.n_platelets = int(len(state.platelets_um))
@@ -813,11 +797,6 @@ class CudaSession:
         prefactor = (
             config.monomers_in_parallel_N * kbt_nN_um(config) / config.persistence_length_um
         )
-        core_diameter = 2.0 * config.platelet_radius_um * config.platelet_core_fraction
-        codeocean = config.equation_profile == "codeocean_literal"
-        published_pair = config.resolved_platelet_pair_law == "published"
-        sigma = (config.platelet_pair_zero_um if published_pair or codeocean
-                 else core_diameter / 2.0 ** (1.0 / 6.0))
         seed = (np.uint64(config.seed).item() * np.uint64(0x9E3779B97F4A7C15).item()) & 0xFFFFFFFFFFFFFFFF
         arguments = [
             ctypes.c_uint64(self.node_x.pointer), ctypes.c_uint64(self.node_y.pointer),
@@ -841,15 +820,15 @@ class CudaSession:
             ctypes.c_int(self.n_nodes), ctypes.c_int(self.n_platelets),
             ctypes.c_int(self.n_backbone), ctypes.c_int(self.cohesion_count),
             ctypes.c_int(self.n_bending), ctypes.c_int(self.max_arms),
-            ctypes.c_int(int(codeocean)),
-            ctypes.c_int(int(config.filopodia_global_node_exclusivity)),
-            ctypes.c_int(int(config.filopodia_force_distribution == "divide_by_attached")),
+
+
+
             ctypes.c_int(int(config.brownian_motion)),
             ctypes.c_int(int(config.adaptive_substeps)),
             ctypes.c_int(int(config.remove_global_translation)),
             ctypes.c_double(prefactor), ctypes.c_double(config.contour_multiplier_C),
             ctypes.c_double(config.gamma_max), ctypes.c_double(config.bending_EI_nN_um2),
-            ctypes.c_double(config.archive_bending_force_nN),
+
             ctypes.c_double(config.platelet_core_fraction * config.platelet_radius_um + config.fiber_radius_um),
             ctypes.c_double(config.platelet_radius_um + config.fiber_radius_um),
             ctypes.c_double(config.platelet_fibrin_force_nN),
@@ -857,9 +836,8 @@ class CudaSession:
             ctypes.c_double(config.platelet_force_radius_um),
             ctypes.c_double(config.filopodia_f0_nN), ctypes.c_double(config.filopodia_a),
             ctypes.c_double(config.filopodia_b), ctypes.c_double(config.filopodia_c),
-            ctypes.c_double(sigma), ctypes.c_double(2.0 * config.platelet_radius_um),
+            ctypes.c_double(config.platelet_pair_zero_um), ctypes.c_double(2.0 * config.platelet_radius_um),
             ctypes.c_double(config.resolved_platelet_pair_energy_nN_um),
-            ctypes.c_int(2 if published_pair else int(codeocean)),
             ctypes.c_double(node_drag), ctypes.c_double(platelet_drag),
             ctypes.c_double(node_d), ctypes.c_double(platelet_d),
             ctypes.c_double(config.adaptive_target_displacement_um),
@@ -885,7 +863,7 @@ class CudaSession:
             ctypes.c_uint64(self.occ_platelet.pointer), ctypes.c_uint64(self.occ_arm.pointer),
             ctypes.c_uint64(self.candidates.pointer),
             ctypes.c_int(self.n_nodes), ctypes.c_int(self.n_platelets), ctypes.c_int(self.max_arms),
-            ctypes.c_int(int(config.filopodia_global_node_exclusivity)),
+
             ctypes.c_double(filo_inner), ctypes.c_double(config.platelet_force_radius_um),
             ctypes.c_int(self.candidate_stride),
         ])
@@ -911,7 +889,7 @@ def integrate_interval_cuda(
 ) -> StepDiagnostics:
     """Integrate one outer interval on the GPU. ``rng`` is unused by this backend."""
     del rng
-    _require_supported(config)
+
     session = _session(state, config)
     new_links = 0
     if state.step % config.cohesion_search_stride == 0:

@@ -110,24 +110,14 @@ def integrate_interval(
         node_move = internal_dt * node_force / node_drag
         platelet_move = internal_dt * platelet_force / platelet_drag
         if config.brownian_motion:
-            if config.thermal_noise_model == "codeocean_uniform_shared":
-                # Literal projected counterpart of psrunifgen(-1,1): one
-                # scalar is reused in both coordinates of each object.
-                node_move += rng.uniform(-1.0, 1.0, size=(len(state.nodes_um), 1)) * math.sqrt(
-                    2.0 * node_D * internal_dt
-                )
-                platelet_move += rng.uniform(
-                    -1.0, 1.0, size=(len(state.platelets_um), 1)
-                ) * math.sqrt(2.0 * platelet_D * internal_dt)
-            else:
-                node_move += rng.normal(
-                    0.0, math.sqrt(2.0 * node_D * internal_dt), size=state.nodes_um.shape
-                )
-                platelet_move += rng.normal(
-                    0.0,
-                    math.sqrt(2.0 * platelet_D * internal_dt),
-                    size=state.platelets_um.shape,
-                )
+            node_move += rng.normal(
+                0.0, math.sqrt(2.0 * node_D * internal_dt), size=state.nodes_um.shape
+            )
+            platelet_move += rng.normal(
+                0.0,
+                math.sqrt(2.0 * platelet_D * internal_dt),
+                size=state.platelets_um.shape,
+            )
         if config.remove_global_translation:
             count = len(node_move) + len(platelet_move)
             if count:

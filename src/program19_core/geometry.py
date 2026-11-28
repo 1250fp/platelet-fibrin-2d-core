@@ -12,33 +12,8 @@ from .state import SimulationState
 def _sample_filopodia_count(
     rng: np.random.Generator, config: Program19Config
 ) -> int:
-    if config.filopodia_count_model == "fixed":
-        return int(config.filopodia_fixed_count)
-    if config.filopodia_count_model == "lognormal_clipped_round":
-        return int(
-            np.clip(
-                round(
-                    rng.lognormal(
-                        config.filopodia_lognormal_mu,
-                        config.filopodia_lognormal_sigma,
-                    )
-                ),
-                config.filopodia_min,
-                config.filopodia_max,
-            )
-        )
-    # CodeOcean's PDF option rejects draws outside [1,max+1] and then truncates.
-    # The audited thesis profile instead uses the same bounds with a finite,
-    # defensive retry limit.
-    for _ in range(100_000):
-        number = float(
-            rng.lognormal(
-                config.filopodia_lognormal_mu, config.filopodia_lognormal_sigma
-            )
-        )
-        if config.filopodia_min <= number < config.filopodia_max + 1:
-            return int(number)
-    raise RuntimeError("Could not sample a bounded filopodia count")
+    draw = rng.lognormal(config.filopodia_lognormal_mu, config.filopodia_lognormal_sigma)
+    return int(np.clip(round(draw), config.filopodia_min, config.filopodia_max))
 
 
 def _lhs_1d(rng: np.random.Generator, n: int) -> np.ndarray:

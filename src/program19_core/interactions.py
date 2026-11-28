@@ -44,27 +44,11 @@ def platelet_fibrin_contact_forces(
 
 
 def _platelet_pair_scalar_nN(distance: float, config: Program19Config) -> float:
-    """Radial 12-6 (Lennard-Jones-type) platelet--platelet force (nN; >0 repulsive).
-
-    In the published law sigma is the force zero, not the potential zero.
-    Historical configs retain their former expressions and cutoff convention.
-    """
-    core_diameter = 2.0 * config.platelet_radius_um * config.platelet_core_fraction
-    epsilon_nN_um = config.resolved_platelet_pair_energy_nN_um
-    if config.resolved_platelet_pair_law == "published":
-        if distance >= 2.0 * config.platelet_radius_um:
-            return 0.0
-        q6 = (config.platelet_pair_zero_um / distance)**6
-        return 12.0 * epsilon_nN_um * q6 * (q6 - 1.0) / distance
-    if config.equation_profile == "codeocean_literal":
-        # Literal active CUDA branch: powf(2, 1/6) used integer division, hence 1.
-        sigma = core_diameter
-        q = sigma / distance
-        return 12.0 * epsilon_nN_um * (q**12 - q**6) / distance
-    # Historical planar textbook-LJ parameterization (zero at the core diameter).
-    sigma = core_diameter / 2.0 ** (1.0 / 6.0)
-    q = sigma / distance
-    return 24.0 * epsilon_nN_um * (2.0 * q**12 - q**6) / distance
+    """Published radial force in nN; positive repels, sigma is the force zero."""
+    if distance >= 2.0 * config.platelet_radius_um:
+        return 0.0
+    q6 = (config.platelet_pair_zero_um / distance)**6
+    return 12.0 * config.resolved_platelet_pair_energy_nN_um * q6 * (q6 - 1.0) / distance
 
 
 def platelet_platelet_contact_forces(
@@ -116,16 +100,6 @@ def filopodial_force_nN(local_stiffness_nN: float, config: Program19Config) -> f
     return max(0.0, 0.5 * (config.filopodia_f0_nN + response))
 
 
-def _cohesive_neighbors(state: SimulationState, node_id: int) -> list[int]:
-    result = list(state.original_adjacency[node_id])
-    for a, b in state.cohesion_pairs:
-        if a == node_id:
-            result.append(b)
-        elif b == node_id:
-            result.append(a)
-    return result
-
-
 def _available_for_arm(
     state: SimulationState,
     config: Program19Config,
@@ -134,10 +108,7 @@ def _available_for_arm(
 ) -> bool:
     if candidate in arms:
         return False
-    return not (
-        config.filopodia_global_node_exclusivity
-        and candidate in state.node_occupied_by
-    )
+    return candidate not in state.node_occupied_by
 
 
 def _claim_node(
@@ -147,8 +118,7 @@ def _claim_node(
     platelet_id: int,
     arm_id: int,
 ) -> None:
-    if config.filopodia_global_node_exclusivity:
-        state.node_occupied_by[int(node_id)] = (platelet_id, arm_id)
+    state.node_occupied_by[int(node_id)] = (platelet_id, arm_id)
 
 
 def filopodia_forces_and_update(
@@ -161,7 +131,7 @@ def filopodia_forces_and_update(
     Arms attach to free fibrin nodes in the annulus [R_p + r_fibre,
     ``platelet_force_radius_um``] and release when the node leaves it. Each
     attached arm pulls node and platelet towards each other with
-    ``filopodial_force_nN`` (optionally divided among attached arms).
+    ``filopodial_force_nN``.
     """
     node_force = np.zeros_like(state.nodes_um)
     platelet_force = np.zeros_like(state.platelets_um)
@@ -171,10 +141,7 @@ def filopodia_forces_and_update(
     outer = config.platelet_force_radius_um
     index = NeighborIndex(state.nodes_um, outer)
 
-    rng = rng or np.random.default_rng(0)
-
-    # Release arms that left the audited annular zone.  The CodeOcean-like
-    # profile first attempts a graph-neighbor hand-over from the previous node.
+    # Release occupied nodes that left the attachment annulus.
     for p_id, arms in enumerate(state.filopodia):
         center = state.platelets_um[p_id]
         for arm_id, node_id in enumerate(arms):
@@ -184,36 +151,12 @@ def filopodia_forces_and_update(
             if not (inner <= distance <= outer):
                 arms[arm_id] = None
                 state.node_occupied_by.pop(int(node_id), None)
-                if config.filopodia_handover_rule == "graph_neighbor":
-                    neighbors = _cohesive_neighbors(state, int(node_id))
-                    if config.filopodia_selection_rule == "codeocean_random":
-                        rng.shuffle(neighbors)
-                    else:
-                        neighbors.sort(
-                            key=lambda node: float(
-                                np.linalg.norm(state.nodes_um[node] - center)
-                            )
-                        )
-                    for candidate in neighbors:
-                        candidate_distance = float(
-                            np.linalg.norm(state.nodes_um[candidate] - center)
-                        )
-                        if (
-                            inner <= candidate_distance <= outer
-                            and _available_for_arm(state, config, arms, candidate)
-                        ):
-                            arms[arm_id] = candidate
-                            _claim_node(state, config, candidate, p_id, arm_id)
-                            break
 
     # Attach free arms to the nearest free node and recheck the same annulus.
     for p_id, arms in enumerate(state.filopodia):
         center = state.platelets_um[p_id]
         candidates = index.query_ball_point(center, outer)
-        if config.filopodia_selection_rule == "codeocean_random":
-            rng.shuffle(candidates)
-        else:
-            candidates.sort(key=lambda node: float(np.linalg.norm(state.nodes_um[node] - center)))
+        candidates.sort(key=lambda node: float(np.linalg.norm(state.nodes_um[node] - center)))
         for arm_id, node_id in enumerate(arms):
             if node_id is not None:
                 continue
@@ -231,11 +174,6 @@ def filopodia_forces_and_update(
     for p_id, arms in enumerate(state.filopodia):
         center = state.platelets_um[p_id]
         attached_nodes = [node_id for node_id in arms if node_id is not None]
-        divisor = (
-            max(len(attached_nodes), 1)
-            if config.filopodia_force_distribution == "divide_by_attached"
-            else 1
-        )
         for node_id in attached_nodes:
             if node_id is None:
                 continue
@@ -245,7 +183,7 @@ def filopodia_forces_and_update(
                 continue
             magnitude = filopodial_force_nN(
                 local_node_stiffness_nN(state, int(node_id), config), config
-            ) / divisor
+            )
             vector = magnitude * delta / distance
             node_force[node_id] += vector
             platelet_force[p_id] -= vector

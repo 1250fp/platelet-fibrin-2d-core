@@ -1,5 +1,5 @@
 // Grid-stride overdamped step for a planar platelet-fibrin layer.
-// Force laws match program19_core for paper_consistent and codeocean_literal.
+// Paper mechanics: analytic WLC tangent, rest-angle bending and published platelet contact.
 // Thermal increments use Philox and Box-Muller, not the NumPy bit generator.
 
 constexpr int BLOCK = 256;
@@ -28,14 +28,6 @@ __device__ double paper_stiffness(
     return prefactor * (
         (contour_c * contour_c) / (2.0 * denominator * denominator * denominator) + 1.0 / contour_c
     );
-}
-
-__device__ double archive_stiffness(
-    double mean_abs_strain, double prefactor, double contour_c, double gamma_max
-) {
-    double gamma = fmin(fabs(mean_abs_strain), gamma_max);
-    double denominator = fmax(contour_c - gamma, 1e-12);
-    return prefactor * (1.0 / contour_c + (contour_c * contour_c) / (2.0 * denominator));
 }
 
 __device__ void philox4x32(unsigned int c[4], unsigned long long seed) {
@@ -127,7 +119,7 @@ extern "C" __global__ void update_filopodia(
     const double *platelet_x, const double *platelet_y,
     int *filopodia, const int *arm_counts,
     int *occ_platelet, int *occ_arm, int *candidates,
-    int n_nodes, int n_platelets, int max_arms, int exclusivity,
+    int n_nodes, int n_platelets, int max_arms,
     double filo_inner, double filo_outer, int candidate_stride
 ) {
     if (n_platelets == 0 || max_arms == 0) return;
@@ -194,7 +186,7 @@ extern "C" __global__ void update_filopodia(
                 for (int other = 0; other < arms; ++other) {
                     if (filopodia[base + other] == node) used = true;
                 }
-                if (used || (exclusivity && occ_platelet[node] >= 0)) continue;
+                if (used || occ_platelet[node] >= 0) continue;
                 if (distance < best_distance || (distance == best_distance && (best < 0 || node < best))) {
                     best = node;
                     best_distance = distance;
@@ -202,10 +194,8 @@ extern "C" __global__ void update_filopodia(
             }
             if (best >= 0) {
                 filopodia[base + arm] = best;
-                if (exclusivity) {
-                    occ_platelet[best] = p;
-                    occ_arm[best] = arm;
-                }
+                occ_platelet[best] = p;
+                occ_arm[best] = arm;
             }
             free_arms -= 1;
         }
@@ -232,13 +222,12 @@ extern "C" __global__ void integrate_chunk(
     int *candidates,
     int *error_flag,
     int n_nodes, int n_platelets, int n_backbone, int n_cohesion, int n_bending, int max_arms,
-    int equation_codeocean, int exclusivity, int divide_by_attached,
     int brownian, int adaptive, int remove_com,
-    double prefactor, double contour_c, double gamma_max, double ei, double archive_bend,
+    double prefactor, double contour_c, double gamma_max, double ei,
     double fibrin_inner, double fibrin_outer, double fibrin_force,
     double filo_inner, double filo_outer,
     double filo_f0, double filo_a, double filo_b, double filo_c,
-    double sigma, double pair_cutoff, double pair_energy, int pair_law, // 0: old planar; 1: old native; 2: published
+    double sigma, double pair_cutoff, double pair_energy,
     double node_drag, double platelet_drag, double node_d, double platelet_d,
     double target_disp, double abort_disp,
     double interval_s, double remaining_in,
@@ -330,29 +319,17 @@ extern "C" __global__ void integrate_chunk(
         double phi = atan2(ux * vy - uy * vx, ux * vx + uy * vy);
         double delta = atan2(sin(phi - bend_phi0[tri]), cos(phi - bend_phi0[tri]));
         double fix, fiy, fjx, fjy, fkx, fky;
-        if (equation_codeocean) {
-            double lu = sqrt(lu2);
-            double lv = sqrt(lv2);
-            double magnitude = archive_bend * delta;
-            fix = magnitude * (uy / lu);
-            fiy = magnitude * (-ux / lu);
-            fkx = magnitude * (vy / lv);
-            fky = magnitude * (-vx / lv);
-            fjx = -fix - fkx;
-            fjy = -fiy - fky;
-        } else {
-            double stiffness = ei / fmax(bend_dual[tri], 1e-12);
-            double dux = stiffness * delta * (uy / lu2);
-            double duy = stiffness * delta * (-ux / lu2);
-            double dvx = stiffness * delta * (-vy / lv2);
-            double dvy = stiffness * delta * (vx / lv2);
-            fix = dux;
-            fiy = duy;
-            fjx = -dux + dvx;
-            fjy = -duy + dvy;
-            fkx = -dvx;
-            fky = -dvy;
-        }
+        double stiffness = ei / fmax(bend_dual[tri], 1e-12);
+        double dux = stiffness * delta * (uy / lu2);
+        double duy = stiffness * delta * (-ux / lu2);
+        double dvx = stiffness * delta * (-vy / lv2);
+        double dvy = stiffness * delta * (vx / lv2);
+        fix = dux;
+        fiy = duy;
+        fjx = -dux + dvx;
+        fjy = -duy + dvy;
+        fkx = -dvx;
+        fky = -dvy;
         atomicAdd(bend_x + i, fix);
         atomicAdd(bend_y + i, fiy);
         atomicAdd(bend_x + j, fjx);
@@ -395,7 +372,7 @@ extern "C" __global__ void integrate_chunk(
                 double dy = platelet_y[b] - platelet_y[a];
                 double distance = hypot(dx, dy);
                 if (distance < min_now) min_now = distance;
-                if (distance > pair_cutoff || (pair_law == 2 && distance == pair_cutoff)) continue;
+                if (distance >= pair_cutoff) continue;
                 if (distance <= 1e-9) {
                     atomicExch(error_flag, 5);
                     continue;
@@ -403,10 +380,7 @@ extern "C" __global__ void integrate_chunk(
                 if (distance < pair_cutoff) overlaps_now += 1;
                 double q = sigma / distance;
                 double q6 = pow6(q);
-                double q12 = q6 * q6;
-                double scalar = pair_law == 2 ? 12.0 * pair_energy * q6 * (q6 - 1.0) / distance
-                    : pair_law == 1 ? 12.0 * pair_energy * (q12 - q6) / distance
-                                    : 24.0 * pair_energy * (2.0 * q12 - q6) / distance;
+                double scalar = 12.0 * pair_energy * q6 * (q6 - 1.0) / distance;
                 double fx = -scalar * dx / distance;
                 double fy = -scalar * dy / distance;
                 contact_px[a] += fx;
@@ -430,11 +404,6 @@ extern "C" __global__ void integrate_chunk(
             double cy = platelet_y[p];
             int arms = arm_counts[p];
             int base = p * max_arms;
-            int attached_nodes = 0;
-            for (int arm = 0; arm < arms; ++arm) {
-                if (filopodia[base + arm] >= 0) attached_nodes += 1;
-            }
-            double divisor = divide_by_attached ? (double)max(attached_nodes, 1) : 1.0;
             double px = 0.0;
             double py = 0.0;
             for (int arm = 0; arm < arms; ++arm) {
@@ -445,33 +414,20 @@ extern "C" __global__ void integrate_chunk(
                 int incident = end - begin;
                 double stiffness = 0.0;
                 if (incident > 0) {
-                    if (equation_codeocean) {
-                        double acc = 0.0;
-                        for (int e = begin; e < end; ++e) {
-                            int edge = incident_edges[e];
-                            int a = backbone_pairs[2 * edge];
-                            int b = backbone_pairs[2 * edge + 1];
-                            double distance = hypot(node_x[b] - node_x[a], node_y[b] - node_y[a]);
-                            double reference = fmax(backbone_l0[edge], 1e-12);
-                            acc += fabs((distance - backbone_l0[edge]) / reference);
-                        }
-                        stiffness = archive_stiffness(acc / (double)incident, prefactor, contour_c, gamma_max);
-                    } else {
-                        double acc = 0.0;
-                        for (int e = begin; e < end; ++e) {
-                            int edge = incident_edges[e];
-                            int a = backbone_pairs[2 * edge];
-                            int b = backbone_pairs[2 * edge + 1];
-                            double distance = hypot(node_x[b] - node_x[a], node_y[b] - node_y[a]);
-                            double reference = fmax(backbone_l0[edge], 1e-12);
-                            acc += (distance - backbone_l0[edge]) / reference;
-                        }
-                        stiffness = paper_stiffness(acc / (double)incident, prefactor, contour_c, gamma_max);
+                    double acc = 0.0;
+                    for (int e = begin; e < end; ++e) {
+                        int edge = incident_edges[e];
+                        int a = backbone_pairs[2 * edge];
+                        int b = backbone_pairs[2 * edge + 1];
+                        double distance = hypot(node_x[b] - node_x[a], node_y[b] - node_y[a]);
+                        double reference = fmax(backbone_l0[edge], 1e-12);
+                        acc += (distance - backbone_l0[edge]) / reference;
                     }
+                    stiffness = paper_stiffness(acc / (double)incident, prefactor, contour_c, gamma_max);
                 }
                 double denominator = filo_b * stiffness + filo_c;
                 double response = fabs(denominator) <= 1e-12 ? 0.0 : filo_a * stiffness / denominator;
-                double magnitude = fmax(0.0, 0.5 * (filo_f0 + response)) / divisor;
+                double magnitude = fmax(0.0, 0.5 * (filo_f0 + response));
                 double dx = cx - node_x[node];
                 double dy = cy - node_y[node];
                 double distance = hypot(dx, dy);
